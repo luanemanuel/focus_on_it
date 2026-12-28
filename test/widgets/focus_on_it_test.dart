@@ -5,6 +5,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:focus_on_it/focus_on_it.dart';
+import 'package:focus_on_it/src/controller/focus_on_it_controller.dart';
 
 void main() {
   group('mount', () {
@@ -2413,6 +2414,7 @@ void main() {
         final buildsAfterMove = movedBuilds;
         rebuildTicker(() => active = false);
         await tester.pump();
+        await tester.pump();
 
         expect(movedBuilds, buildsAfterMove);
 
@@ -2614,10 +2616,12 @@ void main() {
                 alignment: Alignment.topLeft,
                 child: Padding(
                   padding: const EdgeInsets.only(top: 250),
-                  child: FocusOnIt(
-                    controller: controller,
-                    viewport: const FocusViewportConfig(),
-                    child: const SizedBox(width: 100, height: 100),
+                  child: RepaintBoundary(
+                    child: FocusOnIt(
+                      controller: controller,
+                      viewport: const FocusViewportConfig(),
+                      child: const SizedBox(width: 100, height: 100),
+                    ),
                   ),
                 ),
               ),
@@ -2905,6 +2909,483 @@ void main() {
         await tester.pump();
 
         expect(movedController.isFocused, isTrue);
+      },
+    );
+  });
+
+  group('mutation hardening', () {
+    testWidgets(
+      'tracks true paint-only SlideTransition without rebuilding FocusOnIt',
+      (tester) async {
+        final controller = FocusOnItController();
+        final anim = AnimationController(
+          vsync: const TestVSync(),
+          duration: const Duration(milliseconds: 200),
+        );
+        addTearDown(controller.dispose);
+        addTearDown(anim.dispose);
+
+        final trackedChild = FocusOnIt(
+          controller: controller,
+          viewport: const FocusViewportConfig(),
+          child: const SizedBox(width: 200, height: 200),
+        );
+
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: Align(
+              alignment: Alignment.topLeft,
+              child: SizedBox(
+                width: 200,
+                height: 200,
+                child: ClipRect(
+                  child: SlideTransition(
+                    position: Tween<Offset>(
+                      begin: Offset.zero,
+                      end: const Offset(0.8, 0),
+                    ).animate(anim),
+                    child: trackedChild,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        expect(controller.isFocused, isTrue);
+
+        anim.value = 1.0;
+        await tester.pump();
+        expect(controller.isFocused, isFalse);
+      },
+    );
+
+    testWidgets(
+      'triggers layout-only measurement inside Opacity(0) without painting',
+      (tester) async {
+        final controller = FocusOnItController();
+        addTearDown(controller.dispose);
+        var boxSize = 0.0;
+        late StateSetter rebuild;
+
+        final cachedFocus = FocusOnIt(
+          controller: controller,
+          viewport: const FocusViewportConfig(),
+          child: const SizedBox.expand(),
+        );
+
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: Align(
+              alignment: Alignment.topLeft,
+              child: Opacity(
+                opacity: 0,
+                child: StatefulBuilder(
+                  builder: (_, setState) {
+                    rebuild = setState;
+                    return SizedBox(
+                      width: boxSize,
+                      height: boxSize,
+                      child: cachedFocus,
+                    );
+                  },
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        expect(controller.isFocused, isFalse);
+
+        rebuild(() => boxSize = 100);
+        await tester.pump();
+        expect(controller.isFocused, isTrue);
+      },
+    );
+
+    testWidgets(
+      'deduplicates identical FocusVisibilityInfo emissions across rebuilds',
+      (tester) async {
+        var emissions = 0;
+        var tick = 0;
+        late StateSetter rebuild;
+
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: Align(
+              alignment: Alignment.topLeft,
+              child: StatefulBuilder(
+                builder: (_, setState) {
+                  rebuild = setState;
+                  return FocusOnIt(
+                    viewport: FocusViewportConfig(
+                      onVisibilityChanged: (_) => emissions++,
+                    ),
+                    child: SizedBox(
+                      width: 100,
+                      height: 100,
+                      child: Text('$tick'),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        expect(emissions, 1);
+
+        rebuild(() => tick++);
+        await tester.pump();
+        expect(emissions, 1);
+      },
+    );
+
+    testWidgets(
+      'reattaches scroll listener on activate when reparented inside the same '
+      'ListView',
+      (tester) async {
+        final scrollController = ScrollController();
+        final controller = FocusOnItController();
+        final targetKey = GlobalKey();
+        addTearDown(scrollController.dispose);
+        addTearDown(controller.dispose);
+
+        var useSecondSlot = false;
+        late StateSetter rebuild;
+
+        Widget buildTarget() => RepaintBoundary(
+              key: targetKey,
+              child: FocusOnIt(
+                controller: controller,
+                viewport: const FocusViewportConfig(),
+                child: const SizedBox(height: 150),
+              ),
+            );
+
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: SizedBox(
+              width: 300,
+              height: 300,
+              child: StatefulBuilder(
+                builder: (_, setState) {
+                  rebuild = setState;
+                  return ListView(
+                    controller: scrollController,
+                    children: [
+                      if (!useSecondSlot) buildTarget(),
+                      const SizedBox(height: 10),
+                      if (useSecondSlot) buildTarget(),
+                      const SizedBox(height: 1000),
+                    ],
+                  );
+                },
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        expect(controller.isFocused, isTrue);
+
+        rebuild(() => useSecondSlot = true);
+        await tester.pump();
+        expect(controller.isFocused, isTrue);
+
+        scrollController.jumpTo(140);
+        await tester.pump();
+        expect(controller.isFocused, isFalse);
+      },
+    );
+
+    testWidgets(
+      'clips via outer scrollable even when outer ListView has Clip.none',
+      (tester) async {
+        final outerScroll = ScrollController();
+        final controller = FocusOnItController();
+        addTearDown(outerScroll.dispose);
+        addTearDown(controller.dispose);
+
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: Align(
+              alignment: Alignment.topLeft,
+              child: Padding(
+                padding: const EdgeInsets.only(top: 100),
+                child: SizedBox(
+                  width: 300,
+                  height: 200,
+                  child: ListView(
+                    controller: outerScroll,
+                    clipBehavior: Clip.none,
+                    children: [
+                      SizedBox(
+                        height: 150,
+                        child: ListView(
+                          scrollDirection: Axis.horizontal,
+                          children: [
+                            FocusOnIt(
+                              controller: controller,
+                              viewport: const FocusViewportConfig(),
+                              child: const SizedBox(width: 200, height: 150),
+                            ),
+                            const SizedBox(width: 400, height: 150),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 600),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        expect(controller.isFocused, isTrue);
+
+        outerScroll.jumpTo(100);
+        await tester.pump();
+        expect(controller.isFocused, isFalse);
+      },
+    );
+
+    testWidgets(
+      'invalidates scrollable, clip, outer-scrollable, and ancestor-scan '
+      'caches across frames',
+      (tester) async {
+        final resizeController = FocusOnItController();
+        final clipController = FocusOnItController();
+        final outerMoveController = FocusOnItController();
+        final scanController = FocusOnItController();
+        final outerScrollA = ScrollController();
+        final outerScrollB = ScrollController();
+        final innerListKey = GlobalKey();
+        final scanInnerKey = GlobalKey();
+        addTearDown(resizeController.dispose);
+        addTearDown(clipController.dispose);
+        addTearDown(outerMoveController.dispose);
+        addTearDown(scanController.dispose);
+        addTearDown(outerScrollA.dispose);
+        addTearDown(outerScrollB.dispose);
+
+        var listHeight = 300.0;
+        var clipWidth = 100.0;
+        var moveInnerToB = false;
+        var wrapInOffstage = false;
+        late StateSetter rebuild;
+
+        Widget buildInnerList() => SizedBox(
+              key: innerListKey,
+              height: 150,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                children: [
+                  FocusOnIt(
+                    controller: outerMoveController,
+                    viewport: const FocusViewportConfig(),
+                    child: const SizedBox(width: 150, height: 150),
+                  ),
+                  const SizedBox(width: 300, height: 150),
+                ],
+              ),
+            );
+
+        Widget buildScanSubtree() => Padding(
+              key: scanInnerKey,
+              padding: EdgeInsets.zero,
+              child: FocusOnIt(
+                controller: scanController,
+                child: const Text('Scanned'),
+              ),
+            );
+
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: StatefulBuilder(
+              builder: (_, setState) {
+                rebuild = setState;
+                return Stack(
+                  children: [
+                    Positioned(
+                      left: 0,
+                      top: 0,
+                      width: 200,
+                      height: listHeight,
+                      child: ListView(
+                        clipBehavior: Clip.none,
+                        children: [
+                          const SizedBox(height: 120),
+                          FocusOnIt(
+                            controller: resizeController,
+                            viewport: const FocusViewportConfig(),
+                            child: const SizedBox(height: 100),
+                          ),
+                          const SizedBox(height: 400),
+                        ],
+                      ),
+                    ),
+                    Positioned(
+                      left: 220,
+                      top: 0,
+                      width: 100,
+                      height: 100,
+                      child: _PaintClipBox(
+                        clip: Rect.fromLTWH(0, 0, clipWidth, 100),
+                        child: Padding(
+                          padding: EdgeInsets.zero,
+                          child: FocusOnIt(
+                            controller: clipController,
+                            viewport: const FocusViewportConfig(),
+                            child: const SizedBox(width: 100, height: 100),
+                          ),
+                        ),
+                      ),
+                    ),
+                    Positioned(
+                      left: 340,
+                      top: 100,
+                      width: 200,
+                      height: 200,
+                      child: ListView(
+                        controller: outerScrollA,
+                        clipBehavior: Clip.none,
+                        children: [
+                          if (!moveInnerToB) buildInnerList(),
+                          const SizedBox(height: 500),
+                        ],
+                      ),
+                    ),
+                    Positioned(
+                      left: 560,
+                      top: 100,
+                      width: 200,
+                      height: 200,
+                      child: ListView(
+                        controller: outerScrollB,
+                        clipBehavior: Clip.none,
+                        children: [
+                          if (moveInnerToB) buildInnerList(),
+                          const SizedBox(height: 500),
+                        ],
+                      ),
+                    ),
+                    Positioned(
+                      left: 0,
+                      top: 400,
+                      child: wrapInOffstage
+                          ? Offstage(child: buildScanSubtree())
+                          : buildScanSubtree(),
+                    ),
+                  ],
+                );
+              },
+            ),
+          ),
+        );
+        await tester.pump();
+
+        expect(resizeController.isFocused, isTrue);
+        expect(clipController.isFocused, isTrue);
+        expect(outerMoveController.isFocused, isTrue);
+        expect(scanController.isFocused, isTrue);
+
+        rebuild(() {
+          listHeight = 140;
+          clipWidth = 20;
+          moveInnerToB = true;
+          wrapInOffstage = true;
+        });
+        await tester.pump();
+
+        expect(resizeController.isFocused, isFalse);
+        expect(clipController.isFocused, isFalse);
+        expect(scanController.isFocused, isFalse);
+        expect(outerMoveController.isFocused, isTrue);
+
+        outerScrollB.jumpTo(100);
+        await tester.pump();
+        expect(outerMoveController.isFocused, isFalse);
+      },
+    );
+
+    testWidgets(
+      'focuses at exact threshold boundary, hides IndexedStack with null '
+      'index, and respects controller ownership takeover before post-frame',
+      (tester) async {
+        final exactThresholdController = FocusOnItController();
+        final nullStackController = FocusOnItController();
+        final takeoverController = FocusOnItController();
+        addTearDown(exactThresholdController.dispose);
+        addTearDown(nullStackController.dispose);
+        addTearDown(takeoverController.dispose);
+
+        var showTakeover = true;
+        late StateSetter rebuild;
+
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: StatefulBuilder(
+              builder: (_, setState) {
+                rebuild = setState;
+                return Stack(
+                  children: [
+                    Positioned(
+                      left: 0,
+                      top: 0,
+                      width: 100,
+                      height: 100,
+                      child: _PaintClipBox(
+                        clip: const Rect.fromLTWH(0, 0, 50, 100),
+                        child: FocusOnIt(
+                          controller: exactThresholdController,
+                          viewport: const FocusViewportConfig(),
+                          child: const SizedBox(width: 100, height: 100),
+                        ),
+                      ),
+                    ),
+                    IndexedStack(
+                      index: null,
+                      children: [
+                        FocusOnIt(
+                          controller: nullStackController,
+                          child: const Text('Hidden'),
+                        ),
+                      ],
+                    ),
+                    if (showTakeover)
+                      FocusOnIt(
+                        controller: takeoverController,
+                        notifyOnDispose: true,
+                        child: const Text('Takeover'),
+                      ),
+                  ],
+                );
+              },
+            ),
+          ),
+        );
+        await tester.pump();
+
+        expect(exactThresholdController.isFocused, isTrue);
+        expect(exactThresholdController.visibleFraction, closeTo(0.5, 1e-6));
+        expect(nullStackController.isFocused, isFalse);
+        expect(takeoverController.isFocused, isTrue);
+
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          attachFocusOnItController(takeoverController, Object());
+        });
+        rebuild(() => showTakeover = false);
+        await tester.pump();
+
+        expect(takeoverController.isFocused, isTrue);
       },
     );
   });

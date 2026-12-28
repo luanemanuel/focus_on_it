@@ -237,9 +237,11 @@ void main() {
       (tester) async {
         final hub = SharedLifecycleHub(tester.binding);
         var detachCount = 0;
+        var ancestorChanges = 0;
         final offstage1 = RenderOffstage(offstage: false);
         final offstage2 = RenderOffstage(offstage: false);
         final client = _TestLifecycleClient(
+          onAncestorChange: () => ancestorChanges++,
           lifecycleCallbacks: FocusAppLifecycleCallbacks(
             onDetach: () => detachCount++,
           ),
@@ -258,6 +260,10 @@ void main() {
               .handleAppLifecycleStateChanged(AppLifecycleState.resumed);
         });
 
+        SchedulerBinding.instance.scheduleFrame();
+        await tester.pump();
+        expect(ancestorChanges, 1);
+
         tester.binding
           ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
           ..handleAppLifecycleStateChanged(AppLifecycleState.hidden)
@@ -266,6 +272,37 @@ void main() {
 
         expect(detachCount, 1);
         expect(hub.isInForeground, isFalse);
+      },
+    );
+
+    testWidgets(
+      'initializes isInForeground accurately from inactive, hidden, and '
+      'detached binding states',
+      (tester) async {
+        final hub = SharedLifecycleHub(tester.binding);
+        addTearDown(
+          () => tester.binding
+              .handleAppLifecycleStateChanged(AppLifecycleState.resumed),
+        );
+
+        final client = _TestLifecycleClient();
+
+        tester.binding
+            .handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+        hub.subscribeClient(client);
+        expect(hub.isInForeground, isTrue);
+        hub.unsubscribeClient(client);
+
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+        hub.subscribeClient(client);
+        expect(hub.isInForeground, isFalse);
+        hub.unsubscribeClient(client);
+
+        tester.binding
+            .handleAppLifecycleStateChanged(AppLifecycleState.detached);
+        hub.subscribeClient(client);
+        expect(hub.isInForeground, isFalse);
+        hub.unsubscribeClient(client);
       },
     );
   });

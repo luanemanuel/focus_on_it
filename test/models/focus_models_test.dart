@@ -199,6 +199,16 @@ void main() {
 
       updateFocusOnItController(controller, next);
       expect(notifications, 1);
+
+      final disposed = FocusOnItController();
+      final owner = Object();
+      attachFocusOnItController(disposed, owner);
+      expect(isFocusOnItControllerOwner(disposed, owner), isTrue);
+      disposed.dispose();
+
+      expect(isFocusOnItControllerOwner(disposed, owner), isFalse);
+      expect(() => attachFocusOnItController(disposed, owner), returnsNormally);
+      expect(() => updateFocusOnItController(disposed, next), returnsNormally);
     });
   });
 }

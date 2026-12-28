@@ -21,9 +21,12 @@ void main() {
     test('returns false for rotations, skews, and perspective', () {
       expect(isAxisAlignedTransform(Matrix4.rotationZ(math.pi / 4)), isFalse);
       expect(isAxisAlignedTransform(Matrix4.skewX(0.3)), isFalse);
+      expect(isAxisAlignedTransform(Matrix4.skewY(0.3)), isFalse);
 
-      final perspective = Matrix4.identity()..setEntry(3, 0, 0.002);
-      expect(isAxisAlignedTransform(perspective), isFalse);
+      final perspectiveX = Matrix4.identity()..setEntry(3, 0, 0.002);
+      final perspectiveY = Matrix4.identity()..setEntry(3, 1, 0.002);
+      expect(isAxisAlignedTransform(perspectiveX), isFalse);
+      expect(isAxisAlignedTransform(perspectiveY), isFalse);
     });
   });
 
@@ -43,16 +46,59 @@ void main() {
 
       expect(result.visibleFraction, closeTo(0.5, 1e-5));
       expect(result.visibleBounds.isEmpty, isFalse);
-      expect(result.visibleBounds.width, lessThanOrEqualTo(100.001));
-      expect(result.visibleBounds.height, lessThanOrEqualTo(100.001));
+      expect(result.visibleBounds.left, greaterThanOrEqualTo(0.0));
+      expect(result.visibleBounds.top, greaterThanOrEqualTo(0.0));
+      expect(result.visibleBounds.right, lessThanOrEqualTo(size.width));
+      expect(result.visibleBounds.bottom, lessThanOrEqualTo(size.height));
 
-      final verticalClip = computeRotatedVisibility(
+      final leftClip = computeRotatedVisibility(
         size: size,
         transform: transform,
         clipRect: const Rect.fromLTWH(0, -200, 200, 400),
       );
-      expect(verticalClip.visibleFraction, closeTo(0.5, 1e-5));
-      expect(verticalClip.visibleBounds.isEmpty, isFalse);
+      expect(leftClip.visibleFraction, closeTo(0.5, 1e-5));
+      expect(leftClip.visibleBounds.isEmpty, isFalse);
+
+      final rightClip = computeRotatedVisibility(
+        size: size,
+        transform: transform,
+        clipRect: const Rect.fromLTWH(-200, -200, 200, 400),
+      );
+      expect(rightClip.visibleFraction, closeTo(0.5, 1e-5));
+
+      final bottomClip = computeRotatedVisibility(
+        size: size,
+        transform: transform,
+        clipRect: const Rect.fromLTWH(-200, -100, 400, 200),
+      );
+      expect(bottomClip.visibleFraction, closeTo(0.5, 1e-5));
+
+      final flippedRotated = Matrix4.translationValues(0, 100, 0)
+        ..multiply(Matrix4.rotationZ(math.pi / 4))
+        ..multiply(Matrix4.diagonal3Values(-1, 1, 1))
+        ..multiply(Matrix4.translationValues(-50, -50, 0));
+      final flippedResult = computeRotatedVisibility(
+        size: size,
+        transform: flippedRotated,
+        clipRect: const Rect.fromLTWH(-200, 100, 400, 200),
+      );
+      expect(flippedResult.visibleFraction, closeTo(0.5, 1e-5));
+
+      final arbitraryAngle = Matrix4.translationValues(50, 50, 0)
+        ..multiply(Matrix4.rotationZ(0.7))
+        ..multiply(Matrix4.translationValues(-50, -50, 0));
+      final clampedResult = computeRotatedVisibility(
+        size: size,
+        transform: arbitraryAngle,
+        clipRect: const Rect.fromLTWH(0, 0, 100, 100),
+      );
+      expect(clampedResult.visibleBounds.left, greaterThanOrEqualTo(0.0));
+      expect(clampedResult.visibleBounds.top, greaterThanOrEqualTo(0.0));
+      expect(clampedResult.visibleBounds.right, lessThanOrEqualTo(size.width));
+      expect(
+        clampedResult.visibleBounds.bottom,
+        lessThanOrEqualTo(size.height),
+      );
     });
 
     test('short-circuits fully contained and fully disjoint quads', () {

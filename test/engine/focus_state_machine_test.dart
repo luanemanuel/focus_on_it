@@ -609,5 +609,153 @@ void main() {
       machine.updateForeground(isInForeground: true);
       expect(events, isEmpty);
     });
+
+    test('clamps out-of-range fractions and rejects non-finite fractions', () {
+      final machine = FocusStateMachine(useViewport: true)
+        ..updateRouteActive(isRouteActive: true);
+      addTearDown(machine.dispose);
+
+      machine.updateViewport(isViewportVisible: true, visibleFraction: 1.5);
+      expect(machine.isFocused, isTrue);
+      expect(machine.state.visibleFraction, 1.0);
+
+      machine.updateViewport(isViewportVisible: true, visibleFraction: -0.2);
+      expect(machine.state.visibleFraction, 0.0);
+
+      machine.updateViewport(
+        isViewportVisible: true,
+        visibleFraction: double.nan,
+      );
+      expect(machine.isFocused, isFalse);
+      expect(machine.state.visibleFraction, 0.0);
+
+      machine.updateViewport(
+        isViewportVisible: true,
+        visibleFraction: double.infinity,
+      );
+      expect(machine.isFocused, isFalse);
+      expect(machine.state.visibleFraction, 0.0);
+    });
+
+    test('ignores updates after dispose and duplicate foreground states', () {
+      final events = <String>[];
+      final machine = FocusStateMachine(
+        useViewport: true,
+        notifyOnDispose: true,
+        onFocus: () => events.add('focus'),
+        onUnfocus: () => events.add('unfocus'),
+        onVisibilityLost: () => events.add('visLost'),
+        onForegroundGained: () => events.add('fgGained'),
+        onForegroundLost: () => events.add('fgLost'),
+      )
+        ..updateRouteActive(isRouteActive: true)
+        ..updateViewport(isViewportVisible: true, visibleFraction: 0.8);
+
+      events.clear();
+      machine.updateForeground(isInForeground: true);
+      expect(events, isEmpty);
+
+      machine.updateForeground(isInForeground: false);
+      expect(events, ['unfocus', 'fgLost']);
+      events.clear();
+
+      machine.updateForeground(isInForeground: false);
+      expect(events, isEmpty);
+
+      machine
+        ..updateRouteActive(isRouteActive: false)
+        ..dispose();
+      expect(events, isEmpty);
+
+      final disposedForeground = FocusStateMachine(
+        useViewport: true,
+        onFocus: () => events.add('focus'),
+      )
+        ..updateRouteActive(isRouteActive: true)
+        ..dispose()
+        ..updateViewport(
+          isViewportVisible: true,
+          visibleFraction: 1,
+        );
+      expect(events, isEmpty);
+      expect(disposedForeground.isFocused, isFalse);
+      expect(disposedForeground.state.visibleFraction, 0.0);
+
+      final disposedFastPath = FocusStateMachine(
+        useViewport: false,
+        onFocus: () => events.add('focus'),
+      )
+        ..dispose()
+        ..updateRouteActive(isRouteActive: true);
+      expect(events, isEmpty);
+      expect(disposedFastPath.isFocused, isFalse);
+    });
+
+    test(
+        'resumes synchronously when applyDwellOnResume is true with zero dwell',
+        () {
+      final events = <String>[];
+      final machine = FocusStateMachine(
+        useViewport: true,
+        applyDwellOnResume: true,
+        onFocus: () => events.add('focus'),
+        onForegroundGained: () => events.add('fgGained'),
+      )
+        ..updateRouteActive(isRouteActive: true)
+        ..updateViewport(isViewportVisible: true, visibleFraction: 0.8)
+        ..updateForeground(isInForeground: false);
+      addTearDown(machine.dispose);
+
+      events.clear();
+      machine.updateForeground(isInForeground: true);
+      expect(machine.isFocused, isTrue);
+      expect(events, ['focus', 'fgGained']);
+    });
+
+    testWidgets(
+      'restarts full dwell timer after brief invisible or background gap and '
+      'leaves no pending timer on dispose',
+      (tester) async {
+        final machine = FocusStateMachine(
+          useViewport: true,
+          minFocusDuration: const Duration(milliseconds: 300),
+          applyDwellOnResume: true,
+        )
+          ..updateRouteActive(isRouteActive: true)
+          ..updateViewport(isViewportVisible: true, visibleFraction: 0.8);
+
+        await tester.pump(const Duration(milliseconds: 200));
+        machine.updateViewport(isViewportVisible: false, visibleFraction: 0.1);
+        await tester.pump(const Duration(milliseconds: 50));
+        machine.updateViewport(isViewportVisible: true, visibleFraction: 0.8);
+
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(machine.isFocused, isFalse);
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(machine.isFocused, isTrue);
+
+        machine
+          ..updateForeground(isInForeground: false)
+          ..updateForeground(isInForeground: true);
+        await tester.pump(const Duration(milliseconds: 200));
+        machine.updateForeground(isInForeground: false);
+        await tester.pump(const Duration(milliseconds: 50));
+        machine.updateForeground(isInForeground: true);
+
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(machine.isFocused, isFalse);
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(machine.isFocused, isTrue);
+
+        machine.dispose();
+
+        FocusStateMachine(
+          useViewport: false,
+          minFocusDuration: const Duration(milliseconds: 300),
+        )
+          ..updateRouteActive(isRouteActive: true)
+          ..dispose();
+      },
+    );
   });
 }
