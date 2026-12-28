@@ -34,11 +34,27 @@ class _OffstageWatchEntry {
 }
 
 class _IndexedStackWatchEntry {
-  _IndexedStackWatchEntry(this.stack) : lastIndex = stack.index;
+  _IndexedStackWatchEntry(this.stack)
+      : lastIndex = stack.index,
+        lastActiveChild = resolveActiveChild(stack);
 
   final RenderIndexedStack stack;
   int? lastIndex;
+  RenderObject? lastActiveChild;
   final Set<SharedLifecycleClient> clients = {};
+
+  static RenderObject? resolveActiveChild(RenderIndexedStack stack) {
+    final activeIndex = stack.index;
+    if (activeIndex == null || !stack.attached) return null;
+    var child = stack.firstChild;
+    var index = 0;
+    while (child != null) {
+      if (index == activeIndex) return child;
+      child = stack.childAfter(child);
+      index++;
+    }
+    return null;
+  }
 }
 
 /// Shared [AppLifecycleListener] hub per [WidgetsBinding] to avoid allocating
@@ -284,9 +300,16 @@ class SharedLifecycleHub {
     for (var i = _indexedStackWatches.length - 1; i >= 0; i--) {
       final entry = _indexedStackWatches[i];
       final attached = entry.stack.attached;
-      final current = attached ? entry.stack.index : null;
-      if (!attached || current != entry.lastIndex) {
-        entry.lastIndex = current;
+      final currentIndex = attached ? entry.stack.index : null;
+      final currentChild = attached
+          ? _IndexedStackWatchEntry.resolveActiveChild(entry.stack)
+          : null;
+      if (!attached ||
+          currentIndex != entry.lastIndex ||
+          !identical(currentChild, entry.lastActiveChild)) {
+        entry
+          ..lastIndex = currentIndex
+          ..lastActiveChild = currentChild;
         _notifyClientsAncestorChanged(entry.clients);
       }
     }

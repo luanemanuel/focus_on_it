@@ -11,10 +11,12 @@ Each package has its own isolated runner under `runners/` with no shared competi
 
 ## Running the benchmarks
 
-From inside `benchmark/`:
+From inside `benchmark/` (each target runs in its own isolated `flutter test` process):
 
 ```sh
-for runner in runners/focus_on_it_v3 runners/focus_on_it_v2 runners/focus_on_it_v1 runners/focus_detector_v2 runners/visibility_detector; do
+(cd runners/focus_on_it_v3 && flutter pub get && flutter test --concurrency=1 test/fast_path_benchmark_test.dart && flutter test --concurrency=1 test/viewport_benchmark_test.dart)
+
+for runner in runners/focus_on_it_v2 runners/focus_on_it_v1 runners/focus_detector_v2 runners/visibility_detector; do
   (cd "$runner" && flutter pub get && flutter test --concurrency=1)
 done
 ```

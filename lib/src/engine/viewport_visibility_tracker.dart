@@ -58,7 +58,7 @@ class _ViewportVisibilityElement extends SingleChildRenderObjectElement
     super.mount(parent, newSlot);
     _hub = ViewportVisibilityHub()..addMetricsTracker(this);
     _view = View.maybeOf(this);
-    _attachScrollListeners(subscribe: true);
+    _attachScrollListeners();
     scheduleMeasurement();
   }
 
@@ -66,7 +66,7 @@ class _ViewportVisibilityElement extends SingleChildRenderObjectElement
   void didChangeDependencies() {
     super.didChangeDependencies();
     _view = View.maybeOf(this);
-    _attachScrollListeners(subscribe: true);
+    _attachScrollListeners();
     scheduleMeasurement();
   }
 
@@ -82,7 +82,6 @@ class _ViewportVisibilityElement extends SingleChildRenderObjectElement
   void activate() {
     super.activate();
     _hub.addMetricsTracker(this);
-    _attachScrollListeners(subscribe: false);
     scheduleMeasurement();
   }
 
@@ -101,10 +100,9 @@ class _ViewportVisibilityElement extends SingleChildRenderObjectElement
     super.unmount();
   }
 
-  void _attachScrollListeners({required bool subscribe}) {
+  void _attachScrollListeners() {
     _detachScrollListeners();
-    var scrollable =
-        subscribe ? Scrollable.maybeOf(this) : _findNearestScrollable();
+    var scrollable = Scrollable.maybeOf(this);
     while (scrollable != null) {
       final position = scrollable.position;
       _hub.attachScrollPosition(position, this);
@@ -117,18 +115,6 @@ class _ViewportVisibilityElement extends SingleChildRenderObjectElement
       }
       scrollable = _hub.findOuterScrollable(scrollable);
     }
-  }
-
-  ScrollableState? _findNearestScrollable() {
-    ScrollableState? found;
-    visitAncestorElements((element) {
-      if (element is StatefulElement && element.state is ScrollableState) {
-        found = element.state as ScrollableState;
-        return false;
-      }
-      return true;
-    });
-    return found;
   }
 
   void _detachScrollListeners() {

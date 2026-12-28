@@ -3388,6 +3388,78 @@ void main() {
         expect(takeoverController.isFocused, isTrue);
       },
     );
+
+    testWidgets(
+      'notifies FocusOnIt.isFocusedOf dependents even when a controller '
+      'listener throws',
+      (tester) async {
+        final controller = FocusOnItController();
+        addTearDown(controller.dispose);
+        controller.addListener(() => throw StateError('controller boom'));
+
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: FocusOnIt(
+              controller: controller,
+              child: Builder(
+                builder: (context) =>
+                    Text('focused=${FocusOnIt.isFocusedOf(context)}'),
+              ),
+            ),
+          ),
+        );
+
+        expect(tester.takeException(), isA<StateError>());
+        await tester.pump();
+        expect(find.text('focused=true'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'updates focus when IndexedStack children reorder without changing index',
+      (tester) async {
+        final tracker = _ConstTabTracker();
+        addTearDown(_ConstTabTracker.reset);
+        _ConstTabTracker.active = tracker;
+
+        final key0 = GlobalKey();
+        final key1 = GlobalKey();
+        var reversed = false;
+        late StateSetter rebuild;
+
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: StatefulBuilder(
+              builder: (_, setState) {
+                rebuild = setState;
+                return IndexedStack(
+                  children: reversed
+                      ? [
+                          _ConstIndexedTab(key: key1, index: 1),
+                          _ConstIndexedTab(key: key0, index: 0),
+                        ]
+                      : [
+                          _ConstIndexedTab(key: key0, index: 0),
+                          _ConstIndexedTab(key: key1, index: 1),
+                        ],
+                );
+              },
+            ),
+          ),
+        );
+
+        expect(tracker.focused[0], isTrue);
+        expect(tracker.focused[1], isFalse);
+
+        rebuild(() => reversed = true);
+        await tester.pump();
+
+        expect(tracker.focused[0], isFalse);
+        expect(tracker.focused[1], isTrue);
+      },
+    );
   });
 }
 
@@ -3460,7 +3532,7 @@ class _ConstTabTracker {
 }
 
 class _ConstIndexedTab extends StatelessWidget {
-  const _ConstIndexedTab({required this.index});
+  const _ConstIndexedTab({required this.index, super.key});
 
   final int index;
 

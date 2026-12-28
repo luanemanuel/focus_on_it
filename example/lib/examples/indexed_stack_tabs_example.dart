@@ -63,19 +63,28 @@ class _TabPane extends StatefulWidget {
 }
 
 class _TabPaneState extends State<_TabPane> {
-  final FocusOnItController _offstageController = FocusOnItController();
+  FocusOnItController? _offstageController;
   int _focusCount = 0;
   int _unfocusCount = 0;
   bool _hideChild = false;
 
   @override
+  void initState() {
+    super.initState();
+    if (widget.showOffstageDemo) {
+      _offstageController = FocusOnItController();
+    }
+  }
+
+  @override
   void dispose() {
-    _offstageController.dispose();
+    _offstageController?.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
+    final offstageController = _offstageController;
     return FocusOnIt(
       onFocus: () {
         if (mounted) setState(() => _focusCount++);
@@ -94,7 +103,7 @@ class _TabPaneState extends State<_TabPane> {
                 focusCount: _focusCount,
                 unfocusCount: _unfocusCount,
               ),
-              if (widget.showOffstageDemo) ...[
+              if (offstageController != null) ...[
                 const SizedBox(height: 20),
                 SwitchListTile(
                   title: const Text('Hide nested card with Offstage'),
@@ -102,7 +111,7 @@ class _TabPaneState extends State<_TabPane> {
                   onChanged: (value) => setState(() => _hideChild = value),
                 ),
                 ValueListenableBuilder<FocusState>(
-                  valueListenable: _offstageController,
+                  valueListenable: offstageController,
                   builder: (_, state, __) => Text(
                     state.isFocused
                         ? 'Offstage child status: Focused'
@@ -114,7 +123,7 @@ class _TabPaneState extends State<_TabPane> {
                 Offstage(
                   offstage: _hideChild,
                   child: FocusOnIt(
-                    controller: _offstageController,
+                    controller: offstageController,
                     child: const Card(
                       child: Padding(
                         padding: EdgeInsets.all(16),

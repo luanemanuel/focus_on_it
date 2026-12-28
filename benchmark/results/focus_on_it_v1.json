@@ -10,30 +10,30 @@
   "scroll_samples_count": 120,
   "scroll_widgets_count": 100,
   "route_latency_ms": {
-    "median": 500.112,
-    "mean": 500.129,
-    "stddev": 0.059,
-    "p95": 500.211,
-    "min": 500.087,
-    "max": 500.348
+    "median": 500.124,
+    "mean": 500.124,
+    "stddev": 0.021,
+    "p95": 500.162,
+    "min": 500.097,
+    "max": 500.178
   },
   "dialog_detection_ms": {
     "supported": false
   },
   "mount_unmount_250_ms": {
-    "median": 10.529,
-    "mean": 10.961,
-    "stddev": 2.651,
-    "p95": 14.559,
-    "min": 7.648,
-    "max": 17.061
+    "median": 17.755,
+    "mean": 17.967,
+    "stddev": 4.262,
+    "p95": 25.527,
+    "min": 11.599,
+    "max": 28.143
   },
   "scroll_frame_100_ms": {
-    "median": 0.538,
-    "mean": 0.573,
-    "stddev": 0.21,
-    "p95": 0.861,
-    "min": 0.413,
-    "max": 2.408
+    "median": 0.577,
+    "mean": 0.631,
+    "stddev": 0.234,
+    "p95": 0.84,
+    "min": 0.437,
+    "max": 2.592
   }
 }

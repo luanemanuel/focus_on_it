@@ -29,10 +29,12 @@ class _FeedItemCard extends StatefulWidget {
 
 class _FeedItemCardState extends State<_FeedItemCard> {
   final FocusOnItController _controller = FocusOnItController();
+  final ValueNotifier<double> _visibleFraction = ValueNotifier<double>(0);
 
   @override
   void dispose() {
     _controller.dispose();
+    _visibleFraction.dispose();
     super.dispose();
   }
 
@@ -40,13 +42,16 @@ class _FeedItemCardState extends State<_FeedItemCard> {
   Widget build(BuildContext context) {
     return FocusOnIt(
       controller: _controller,
-      viewport: const FocusViewportConfig(
+      viewport: FocusViewportConfig(
         threshold: 0.6,
-        minFocusDuration: Duration(milliseconds: 250),
+        minFocusDuration: const Duration(milliseconds: 250),
+        onVisibilityChanged: (info) =>
+            _visibleFraction.value = info.visibleFraction,
       ),
       child: _FeedCardSurface(
         index: widget.index,
         controller: _controller,
+        visibleFraction: _visibleFraction,
       ),
     );
   }
@@ -56,10 +61,12 @@ class _FeedCardSurface extends StatelessWidget {
   const _FeedCardSurface({
     required this.index,
     required this.controller,
+    required this.visibleFraction,
   });
 
   final int index;
   final FocusOnItController controller;
+  final ValueNotifier<double> visibleFraction;
 
   @override
   Widget build(BuildContext context) {
@@ -110,11 +117,10 @@ class _FeedCardSurface extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 12),
-            ValueListenableBuilder<FocusState>(
-              valueListenable: controller,
-              builder: (_, state, __) {
-                final fraction = state.visibleFraction;
-                final waitingDwell = !state.isFocused && fraction >= 0.6;
+            ValueListenableBuilder<double>(
+              valueListenable: visibleFraction,
+              builder: (_, fraction, __) {
+                final waitingDwell = !controller.isFocused && fraction >= 0.6;
                 final detail = waitingDwell
                     ? 'Visible: ${(fraction * 100).round()}% (waiting dwell...)'
                     : 'Visible: ${(fraction * 100).round()}%';

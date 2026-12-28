@@ -470,7 +470,8 @@ class _FocusOnItState extends State<FocusOnIt>
 
   void _applyViewportVisibility(FocusVisibilityInfo info) {
     final threshold = widget.viewport?.threshold ?? 0.5;
-    final isVisible = info.visibleFraction >= threshold - 1e-6;
+    final isVisible =
+        info.visibleFraction > 0 && info.visibleFraction >= threshold - 1e-6;
     _stateMachine.updateViewport(
       isViewportVisible: isVisible,
       visibleFraction: info.visibleFraction,
@@ -494,6 +495,22 @@ class _FocusOnItState extends State<FocusOnIt>
     final previous = _lastNotifiedState;
     _lastNotifiedState = nextState;
 
+    final dependents = _dependents;
+    if (dependents != null && dependents.isNotEmpty && !_disposing && mounted) {
+      final focusedChanged = previous.isFocused != nextState.isFocused;
+      dependents.removeWhere((element, aspect) {
+        if (!element.mounted ||
+            element.findAncestorStateOfType<_FocusOnItState>() != this) {
+          return true;
+        }
+        if ((aspect & _aspectState) != 0 ||
+            (focusedChanged && (aspect & _aspectFocused) != 0)) {
+          element.markNeedsBuild();
+        }
+        return false;
+      });
+    }
+
     final controller = widget.controller;
     if (controller != null) {
       if (_disposing) {
@@ -502,24 +519,6 @@ class _FocusOnItState extends State<FocusOnIt>
         updateFocusOnItController(controller, nextState);
       }
     }
-
-    final dependents = _dependents;
-    if (dependents == null || dependents.isEmpty || _disposing || !mounted) {
-      return;
-    }
-
-    final focusedChanged = previous.isFocused != nextState.isFocused;
-    dependents.removeWhere((element, aspect) {
-      if (!element.mounted ||
-          element.findAncestorStateOfType<_FocusOnItState>() != this) {
-        return true;
-      }
-      if ((aspect & _aspectState) != 0 ||
-          (focusedChanged && (aspect & _aspectFocused) != 0)) {
-        element.markNeedsBuild();
-      }
-      return false;
-    });
   }
 
   void _scheduleDisposedControllerSync(

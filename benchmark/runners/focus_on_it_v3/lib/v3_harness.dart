@@ -121,7 +121,7 @@ Future<void> runV3Benchmark({
   required String outputFileName,
   FocusViewportConfig? viewport,
 }) async {
-  const latencyWarmup = 5;
+  const latencyWarmup = 20;
   const latencySamplesCount = 20;
   const mountWarmup = 5;
   const mountSamplesCount = 20;
