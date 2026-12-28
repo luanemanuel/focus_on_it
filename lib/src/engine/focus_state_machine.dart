@@ -147,6 +147,7 @@ class FocusStateMachine {
         visibleFraction: _effectiveFraction,
       );
       if (wasFocused) {
+        if (_disposed) return;
         _onUnfocus?.call();
         if (_disposed) return;
         _onForegroundLost?.call();
@@ -186,6 +187,7 @@ class FocusStateMachine {
           isInForeground: true,
           visibleFraction: _effectiveFraction,
         );
+        if (_disposed) return;
         _onFocus?.call();
         if (_disposed) return;
         _onForegroundGained?.call();
@@ -238,10 +240,8 @@ class FocusStateMachine {
         needsEvaluation = true;
       } else {
         _isViewportVisible = _isFocused;
+        _visibleFraction = _isFocused ? 1 : 0;
         _hasViewportMeasurement = false;
-        if (!_isFocused) {
-          _visibleFraction = 0;
-        }
       }
     }
 
@@ -368,6 +368,7 @@ class FocusStateMachine {
           isInForeground: true,
           visibleFraction: 0,
         );
+        if (_disposed) return;
         _onUnfocus?.call();
         if (_disposed) return;
         _onVisibilityLost?.call();
@@ -415,6 +416,7 @@ class FocusStateMachine {
       isInForeground: true,
       visibleFraction: _effectiveFraction,
     );
+    if (_disposed) return;
     _onFocus?.call();
     if (_disposed) return;
     if (fromForeground) {

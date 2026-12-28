@@ -2,9 +2,6 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:focus_on_it/src/models/focus_app_lifecycle_callbacks.dart';
 
-/// Signature returning the current lifecycle callbacks for a subscriber.
-typedef LifecycleCallbacksProvider = FocusAppLifecycleCallbacks? Function();
-
 /// Cached result of scanning ancestor widgets for route offstage and hidden
 /// ancestor containers (`IndexedStack` / `Offstage`) within the current frame.
 typedef AncestorScanResult = ({
@@ -27,11 +24,6 @@ abstract interface class SharedLifecycleClient {
   /// changes visibility state or detaches.
   void onAncestorVisibilityChanged();
 }
-
-typedef _Subscriber = ({
-  ValueChanged<bool> onForegroundChanged,
-  LifecycleCallbacksProvider getCallbacks,
-});
 
 class _OffstageWatchEntry {
   _OffstageWatchEntry(this.offstage) : lastValue = offstage.offstage;
@@ -75,10 +67,7 @@ class SharedLifecycleHub {
   static late SharedLifecycleHub _lastHub;
 
   final WidgetsBinding _binding;
-  final Map<Object, _Subscriber> _subscribers = {};
   final Set<SharedLifecycleClient> _clients = {};
-  final Set<VoidCallback> _pendingRouteSyncs = {};
-  final Set<VoidCallback> _ancestorWatchers = {};
   final Map<Element, AncestorScanResult> _ancestorScanCache = {};
   final List<Element> _scanScratchElements = [];
   final Map<RenderOffstage, _OffstageWatchEntry> _offstageWatchesByNode = {};
@@ -154,18 +143,6 @@ class SharedLifecycleHub {
     );
   }
 
-  /// Registers [callback] to be scheduled on frame updates while watching
-  /// ancestors such as `IndexedStack` or `Offstage`.
-  void addAncestorWatcher(VoidCallback callback) {
-    _ancestorWatchers.add(callback);
-    _ensurePersistentFrameCallback();
-  }
-
-  /// Unregisters an ancestor visibility [callback].
-  void removeAncestorWatcher(VoidCallback callback) {
-    _ancestorWatchers.remove(callback);
-  }
-
   /// Watches [offstage] for [client], deduplicating frame checks per unique
   /// [RenderOffstage] node.
   void watchOffstage(RenderOffstage offstage, SharedLifecycleClient client) {
@@ -226,17 +203,6 @@ class SharedLifecycleHub {
     _schedulePostFrameFlush();
   }
 
-  /// Enqueues [callback] to run once in the batched post-frame route sync.
-  void scheduleRouteSync(VoidCallback callback) {
-    _pendingRouteSyncs.add(callback);
-    _schedulePostFrameFlush();
-  }
-
-  /// Cancels a previously queued route sync [callback].
-  void cancelRouteSync(VoidCallback callback) {
-    _pendingRouteSyncs.remove(callback);
-  }
-
   /// Registers a lightweight direct [client].
   void subscribeClient(SharedLifecycleClient client) {
     _ensureListener();
@@ -249,30 +215,9 @@ class SharedLifecycleHub {
     _disposeListenerIfIdle();
   }
 
-  /// Registers a subscriber keyed by [token].
-  void subscribe(
-    Object token, {
-    required ValueChanged<bool> onForegroundChanged,
-    required LifecycleCallbacksProvider getCallbacks,
-  }) {
-    _ensureListener();
-    _subscribers[token] = (
-      onForegroundChanged: onForegroundChanged,
-      getCallbacks: getCallbacks,
-    );
-  }
-
-  /// Removes the subscriber identified by [token] and disposes when empty.
-  void unsubscribe(Object token) {
-    _subscribers.remove(token);
-    _disposeListenerIfIdle();
-  }
-
   void _disposeListenerIfIdle() {
-    if (_subscribers.isEmpty && _clients.isEmpty) {
-      _pendingRouteSyncs.clear();
+    if (_clients.isEmpty) {
       _pendingClients.clear();
-      _ancestorWatchers.clear();
       _offstageWatchesByNode.clear();
       _offstageWatches.clear();
       _indexedStackWatchesByNode.clear();
@@ -345,11 +290,6 @@ class SharedLifecycleHub {
         _notifyClientsAncestorChanged(entry.clients);
       }
     }
-    if (_ancestorWatchers.isNotEmpty) {
-      for (final callback in List<VoidCallback>.of(_ancestorWatchers)) {
-        callback();
-      }
-    }
   }
 
   static void _notifyClientsAncestorChanged(
@@ -369,19 +309,29 @@ class SharedLifecycleHub {
       final batch = _pendingClients;
       _pendingClients = _flushingClients;
       _flushingClients = batch;
+      var index = 0;
       try {
-        for (var i = 0; i < batch.length; i++) {
-          batch[i].onRouteSyncFlush();
+        while (index < batch.length) {
+          try {
+            for (; index < batch.length; index++) {
+              batch[index].onRouteSyncFlush();
+            }
+          } on Object catch (error, stackTrace) {
+            index++;
+            FlutterError.reportError(
+              FlutterErrorDetails(
+                exception: error,
+                stack: stackTrace,
+                library: 'focus_on_it',
+                context: ErrorDescription(
+                  'while flushing FocusOnIt route synchronization',
+                ),
+              ),
+            );
+          }
         }
       } finally {
         batch.clear();
-      }
-    }
-    if (_pendingRouteSyncs.isNotEmpty) {
-      final callbacks = List<VoidCallback>.of(_pendingRouteSyncs);
-      _pendingRouteSyncs.clear();
-      for (final callback in callbacks) {
-        callback();
       }
     }
   }
@@ -390,15 +340,29 @@ class SharedLifecycleHub {
     if (_isInForeground == isInForeground) return;
     _isInForeground = isInForeground;
     if (_clients.isNotEmpty) {
-      for (final client in List<SharedLifecycleClient>.of(_clients)) {
-        if (_clients.contains(client)) {
-          client.onForegroundChanged(isInForeground);
+      final snapshot = List<SharedLifecycleClient>.of(_clients);
+      var index = 0;
+      while (index < snapshot.length) {
+        try {
+          for (; index < snapshot.length; index++) {
+            final client = snapshot[index];
+            if (_clients.contains(client)) {
+              client.onForegroundChanged(isInForeground);
+            }
+          }
+        } on Object catch (error, stackTrace) {
+          index++;
+          FlutterError.reportError(
+            FlutterErrorDetails(
+              exception: error,
+              stack: stackTrace,
+              library: 'focus_on_it',
+              context: ErrorDescription(
+                'while dispatching FocusOnIt foreground change',
+              ),
+            ),
+          );
         }
-      }
-    }
-    if (_subscribers.isNotEmpty) {
-      for (final token in List<Object>.of(_subscribers.keys)) {
-        _subscribers[token]?.onForegroundChanged(isInForeground);
       }
     }
   }
@@ -407,20 +371,31 @@ class SharedLifecycleHub {
     void Function(FocusAppLifecycleCallbacks callbacks) action,
   ) {
     if (_clients.isNotEmpty) {
-      for (final client in List<SharedLifecycleClient>.of(_clients)) {
-        if (_clients.contains(client)) {
-          final callbacks = client.lifecycleCallbacks;
-          if (callbacks != null) {
-            action(callbacks);
+      final snapshot = List<SharedLifecycleClient>.of(_clients);
+      var index = 0;
+      while (index < snapshot.length) {
+        try {
+          for (; index < snapshot.length; index++) {
+            final client = snapshot[index];
+            if (_clients.contains(client)) {
+              final callbacks = client.lifecycleCallbacks;
+              if (callbacks != null) {
+                action(callbacks);
+              }
+            }
           }
-        }
-      }
-    }
-    if (_subscribers.isNotEmpty) {
-      for (final token in List<Object>.of(_subscribers.keys)) {
-        final callbacks = _subscribers[token]?.getCallbacks();
-        if (callbacks != null) {
-          action(callbacks);
+        } on Object catch (error, stackTrace) {
+          index++;
+          FlutterError.reportError(
+            FlutterErrorDetails(
+              exception: error,
+              stack: stackTrace,
+              library: 'focus_on_it',
+              context: ErrorDescription(
+                'while dispatching FocusOnIt app lifecycle callback',
+              ),
+            ),
+          );
         }
       }
     }

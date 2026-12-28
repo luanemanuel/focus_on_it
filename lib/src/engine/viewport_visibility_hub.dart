@@ -174,16 +174,34 @@ class ViewportVisibilityHub with WidgetsBindingObserver {
     _pendingTrackers = _flushingTrackers;
     _flushingTrackers = batch;
 
+    var index = 0;
     try {
-      for (var i = 0; i < batch.length; i++) {
-        batch[i].flushMeasurement(
-          _scrollableRectCache,
-          _windowBoundsCache,
-          _ancestorTransformCache,
-          _ancestorClipCache,
-          _clipTrailScratch,
-          _scratchTransform,
-        );
+      while (index < batch.length) {
+        try {
+          for (; index < batch.length; index++) {
+            batch[index].flushMeasurement(
+              _scrollableRectCache,
+              _windowBoundsCache,
+              _ancestorTransformCache,
+              _ancestorClipCache,
+              _clipTrailScratch,
+              _scratchTransform,
+            );
+          }
+        } on Object catch (error, stackTrace) {
+          index++;
+          if (_clipTrailScratch.isNotEmpty) _clipTrailScratch.clear();
+          FlutterError.reportError(
+            FlutterErrorDetails(
+              exception: error,
+              stack: stackTrace,
+              library: 'focus_on_it',
+              context: ErrorDescription(
+                'while flushing FocusOnIt viewport visibility measurement',
+              ),
+            ),
+          );
+        }
       }
     } finally {
       batch.clear();

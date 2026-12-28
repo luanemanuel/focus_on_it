@@ -137,6 +137,7 @@ class _FocusOnItState extends State<FocusOnIt>
   bool _routeActive = true;
   bool _hasIndexedOrOffstageAncestor = false;
   bool _disposing = false;
+  bool _deferredControllerSyncScheduled = false;
   bool _ancestorsCached = false;
   bool _pendingConfigSync = false;
   bool _routeSyncScheduled = false;
@@ -153,6 +154,10 @@ class _FocusOnItState extends State<FocusOnIt>
   @override
   void initState() {
     super.initState();
+    final controller = widget.controller;
+    if (controller != null) {
+      attachFocusOnItController(controller, this);
+    }
     _hub = SharedLifecycleHub(WidgetsBinding.instance)..subscribeClient(this);
     _syncExitListener();
     _stateMachine = FocusStateMachine(
@@ -205,6 +210,16 @@ class _FocusOnItState extends State<FocusOnIt>
   @override
   void didUpdateWidget(FocusOnIt oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (!identical(widget.controller, oldWidget.controller)) {
+      final oldController = oldWidget.controller;
+      if (oldController != null) {
+        detachFocusOnItController(oldController, this);
+      }
+      final nextController = widget.controller;
+      if (nextController != null) {
+        attachFocusOnItController(nextController, this);
+      }
+    }
     if (widget.appLifecycle?.onExitRequested !=
         oldWidget.appLifecycle?.onExitRequested) {
       _syncExitListener();
@@ -253,6 +268,12 @@ class _FocusOnItState extends State<FocusOnIt>
     _exitListener = null;
     _hub.unsubscribeClient(this);
     _stateMachine.dispose();
+    if (!_deferredControllerSyncScheduled) {
+      final controller = widget.controller;
+      if (controller != null) {
+        detachFocusOnItController(controller, this);
+      }
+    }
     super.dispose();
   }
 
@@ -475,7 +496,11 @@ class _FocusOnItState extends State<FocusOnIt>
 
     final controller = widget.controller;
     if (controller != null) {
-      updateFocusOnItController(controller, nextState);
+      if (_disposing) {
+        _scheduleDisposedControllerSync(controller, nextState);
+      } else {
+        updateFocusOnItController(controller, nextState);
+      }
     }
 
     final dependents = _dependents;
@@ -494,6 +519,20 @@ class _FocusOnItState extends State<FocusOnIt>
         element.markNeedsBuild();
       }
       return false;
+    });
+  }
+
+  void _scheduleDisposedControllerSync(
+    FocusOnItController controller,
+    FocusState nextState,
+  ) {
+    if (!isFocusOnItControllerOwner(controller, this)) return;
+    _deferredControllerSyncScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (isFocusOnItControllerOwner(controller, this)) {
+        detachFocusOnItController(controller, this);
+        updateFocusOnItController(controller, nextState);
+      }
     });
   }
 

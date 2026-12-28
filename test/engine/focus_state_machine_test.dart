@@ -427,23 +427,106 @@ void main() {
 
     test('switching to viewport while focused avoids spurious unfocus', () {
       final events = <String>[];
+      final states = <FocusState>[];
       final machine = FocusStateMachine(
         useViewport: false,
         onFocus: () => events.add('focus'),
         onUnfocus: () => events.add('unfocus'),
+        onStateChanged: states.add,
       )..updateRouteActive(isRouteActive: true);
       addTearDown(machine.dispose);
 
       expect(events, ['focus']);
       events.clear();
+      states.clear();
 
-      machine.updateConfig(useViewport: true);
+      machine
+        ..updateConfig(useViewport: true)
+        ..updateRouteActive(isRouteActive: true);
       expect(events, isEmpty);
+      expect(states, isEmpty);
       expect(machine.isFocused, isTrue);
+      expect(machine.state.visibleFraction, 1.0);
 
       machine.updateViewport(isViewportVisible: true, visibleFraction: 0.7);
       expect(events, isEmpty);
       expect(machine.state.visibleFraction, 0.7);
+      expect(states, hasLength(1));
+      expect(states.single.visibleFraction, 0.7);
+    });
+
+    test('skips callbacks if onStateChanged disposes machine on route focus',
+        () {
+      final events = <String>[];
+      late final FocusStateMachine machine;
+      machine = FocusStateMachine(
+        useViewport: false,
+        onFocus: () => events.add('focus'),
+        onVisibilityGained: () => events.add('visGained'),
+        onStateChanged: (_) => machine.dispose(),
+      );
+
+      machine.updateRouteActive(isRouteActive: true);
+      expect(events, isEmpty);
+    });
+
+    test('skips callbacks if onStateChanged disposes machine on route unfocus',
+        () {
+      final events = <String>[];
+      var disposeOnChange = false;
+      late final FocusStateMachine machine;
+      machine = FocusStateMachine(
+        useViewport: false,
+        onUnfocus: () => events.add('unfocus'),
+        onVisibilityLost: () => events.add('visLost'),
+        onStateChanged: (_) {
+          if (disposeOnChange) machine.dispose();
+        },
+      )..updateRouteActive(isRouteActive: true);
+
+      disposeOnChange = true;
+      machine.updateRouteActive(isRouteActive: false);
+      expect(events, isEmpty);
+    });
+
+    test('skips callbacks if onStateChanged disposes machine on background',
+        () {
+      final events = <String>[];
+      var disposeOnChange = false;
+      late final FocusStateMachine machine;
+      machine = FocusStateMachine(
+        useViewport: false,
+        onUnfocus: () => events.add('unfocus'),
+        onForegroundLost: () => events.add('fgLost'),
+        onStateChanged: (_) {
+          if (disposeOnChange) machine.dispose();
+        },
+      )..updateRouteActive(isRouteActive: true);
+
+      disposeOnChange = true;
+      machine.updateForeground(isInForeground: false);
+      expect(events, isEmpty);
+    });
+
+    test('skips callbacks if onStateChanged disposes machine on resume', () {
+      final events = <String>[];
+      var disposeOnChange = false;
+      late final FocusStateMachine machine;
+      machine = FocusStateMachine(
+        useViewport: false,
+        onFocus: () => events.add('focus'),
+        onForegroundGained: () => events.add('fgGained'),
+        onStateChanged: (_) {
+          if (disposeOnChange) machine.dispose();
+        },
+      )
+        ..updateRouteActive(isRouteActive: true)
+        ..updateForeground(isInForeground: false);
+
+      events.clear();
+      disposeOnChange = true;
+      machine.updateForeground(isInForeground: true);
+      expect(events, isEmpty);
     });
   });
 }

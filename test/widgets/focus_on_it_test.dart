@@ -1505,6 +1505,242 @@ void main() {
       expect(lastInfo?.visibleBounds, const Rect.fromLTWH(0, 0, 50, 100));
     });
   });
+
+  group('resilience & dispose safety', () {
+    testWidgets(
+      'notifyOnDispose with controller and ValueListenableBuilder does not '
+      'throw under lockState',
+      (tester) async {
+        final controller = FocusOnItController();
+        addTearDown(controller.dispose);
+        var showTarget = true;
+        var unfocusCount = 0;
+        late StateSetter rebuild;
+
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: StatefulBuilder(
+              builder: (_, setState) {
+                rebuild = setState;
+                return Column(
+                  children: [
+                    ValueListenableBuilder<FocusState>(
+                      valueListenable: controller,
+                      builder: (_, state, __) =>
+                          Text('focused=${state.isFocused}'),
+                    ),
+                    if (showTarget)
+                      FocusOnIt(
+                        controller: controller,
+                        notifyOnDispose: true,
+                        onUnfocus: () => unfocusCount++,
+                        child: const Text('Target'),
+                      ),
+                  ],
+                );
+              },
+            ),
+          ),
+        );
+        await tester.pump();
+
+        expect(controller.isFocused, isTrue);
+        expect(find.text('focused=true'), findsOneWidget);
+
+        rebuild(() => showTarget = false);
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        expect(unfocusCount, 1);
+        expect(controller.isFocused, isFalse);
+
+        await tester.pump();
+        expect(find.text('focused=false'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'notifyOnDispose skips deferred controller update when controller is '
+      'disposed in the same frame',
+      (tester) async {
+        await tester.pumpWidget(
+          const Directionality(
+            textDirection: TextDirection.ltr,
+            child: _OwnedControllerHost(),
+          ),
+        );
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'notifyOnDispose does not overwrite controller reused by new FocusOnIt '
+      'in the same frame',
+      (tester) async {
+        final controller = FocusOnItController();
+        addTearDown(controller.dispose);
+        var useSecond = false;
+        late StateSetter rebuild;
+
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: StatefulBuilder(
+              builder: (_, setState) {
+                rebuild = setState;
+                return FocusOnIt(
+                  key: ValueKey(useSecond ? 'second' : 'first'),
+                  controller: controller,
+                  notifyOnDispose: true,
+                  child: Text(useSecond ? 'Second' : 'First'),
+                );
+              },
+            ),
+          ),
+        );
+
+        expect(controller.isFocused, isTrue);
+
+        rebuild(() => useSecond = true);
+        await tester.pump();
+
+        expect(tester.takeException(), isNull);
+        expect(controller.isFocused, isTrue);
+      },
+    );
+
+    testWidgets(
+      'exception in sibling onFocus during route sync does not freeze other '
+      'FocusOnIt widgets',
+      (tester) async {
+        final controllerB = FocusOnItController();
+        addTearDown(controllerB.dispose);
+        var bFocusCount = 0;
+        var bUnfocusCount = 0;
+        var enabled = true;
+        late StateSetter rebuild;
+
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: StatefulBuilder(
+              builder: (_, setState) {
+                rebuild = setState;
+                return TickerMode(
+                  enabled: enabled,
+                  child: Column(
+                    children: [
+                      FocusOnIt(
+                        onFocus: () => throw StateError('route sync boom'),
+                        child: const Text('A'),
+                      ),
+                      FocusOnIt(
+                        controller: controllerB,
+                        onFocus: () => bFocusCount++,
+                        onUnfocus: () => bUnfocusCount++,
+                        child: const Text('B'),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ),
+        );
+
+        expect(tester.takeException(), isA<StateError>());
+        expect(controllerB.isFocused, isTrue);
+        expect(bFocusCount, 1);
+
+        rebuild(() => enabled = false);
+        await tester.pump();
+
+        expect(controllerB.isFocused, isFalse);
+        expect(bUnfocusCount, 1);
+      },
+    );
+
+    testWidgets(
+      'exception in sibling viewport callback does not freeze other viewport '
+      'trackers',
+      (tester) async {
+        final scrollController = ScrollController();
+        final controllerB = FocusOnItController();
+        addTearDown(scrollController.dispose);
+        addTearDown(controllerB.dispose);
+        var shouldThrow = true;
+
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: SizedBox(
+              width: 300,
+              height: 400,
+              child: ListView(
+                controller: scrollController,
+                children: [
+                  FocusOnIt(
+                    viewport: FocusViewportConfig(
+                      onVisibilityChanged: (_) {
+                        if (shouldThrow) {
+                          shouldThrow = false;
+                          throw StateError('viewport boom');
+                        }
+                      },
+                    ),
+                    child: const SizedBox(height: 150),
+                  ),
+                  FocusOnIt(
+                    controller: controllerB,
+                    viewport: const FocusViewportConfig(),
+                    child: const SizedBox(height: 150),
+                  ),
+                  const SizedBox(height: 1000),
+                ],
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        expect(tester.takeException(), isA<StateError>());
+        expect(controllerB.isFocused, isTrue);
+
+        scrollController.jumpTo(260);
+        await tester.pump();
+
+        expect(controllerB.isFocused, isFalse);
+      },
+    );
+  });
+}
+
+class _OwnedControllerHost extends StatefulWidget {
+  const _OwnedControllerHost();
+
+  @override
+  State<_OwnedControllerHost> createState() => _OwnedControllerHostState();
+}
+
+class _OwnedControllerHostState extends State<_OwnedControllerHost> {
+  final _controller = FocusOnItController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FocusOnIt(
+      controller: _controller,
+      notifyOnDispose: true,
+      child: const Text('Owned'),
+    );
+  }
 }
 
 class _ConstTabTracker {
