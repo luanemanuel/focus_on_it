@@ -28,6 +28,10 @@ void main() {
       expect(updated.isVisible, isTrue);
       expect(updated.isInForeground, isTrue);
       expect(updated.visibleFraction, 0.75);
+
+      final backgrounded = updated.copyWith(isInForeground: false);
+      expect(backgrounded.isFocused, isTrue);
+      expect(backgrounded.isInForeground, isFalse);
     });
 
     test('supports value equality, hashCode, and toString', () {
@@ -80,19 +84,27 @@ void main() {
     });
 
     test('supports value equality, hashCode, and toString', () {
-      const a = FocusVisibilityInfo(
-        visibleFraction: 0.5,
-        size: Size(100, 200),
-        visibleBounds: Rect.fromLTWH(0, 0, 100, 100),
+      var fraction = 0.5;
+      final a = FocusVisibilityInfo(
+        visibleFraction: fraction,
+        size: const Size(100, 200),
+        visibleBounds: const Rect.fromLTWH(0, 0, 100, 100),
       );
-      const b = FocusVisibilityInfo(
-        visibleFraction: 0.5,
-        size: Size(100, 200),
-        visibleBounds: Rect.fromLTWH(0, 0, 100, 100),
+      final b = FocusVisibilityInfo(
+        visibleFraction: fraction,
+        size: const Size(100, 200),
+        visibleBounds: const Rect.fromLTWH(0, 0, 100, 100),
+      );
+      fraction = 0.5;
+      final differentBounds = FocusVisibilityInfo(
+        visibleFraction: fraction,
+        size: const Size(100, 200),
+        visibleBounds: const Rect.fromLTWH(0, 10, 100, 100),
       );
 
       expect(a, equals(b));
       expect(a.hashCode, equals(b.hashCode));
+      expect(a, isNot(equals(differentBounds)));
       expect(a.toString(), contains('visibleFraction: 0.5'));
     });
   });

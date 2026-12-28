@@ -180,7 +180,7 @@ class _ViewportVisibilityElement extends SingleChildRenderObjectElement
     }
 
     final boxParent = box.parent;
-    if (boxParent != null) {
+    if (boxParent != null && boxParent.parent != null) {
       final parentTransform =
           ancestorTransformCache[boxParent] ??= boxParent.getTransformTo(null);
       scratchTransform.setFrom(parentTransform);

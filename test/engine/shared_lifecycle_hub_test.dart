@@ -231,5 +231,42 @@ void main() {
         expect(watchCallsB, 1);
       },
     );
+
+    testWidgets(
+      'handles detached state and swap-remove when unwatching first node',
+      (tester) async {
+        final hub = SharedLifecycleHub(tester.binding);
+        var detachCount = 0;
+        final offstage1 = RenderOffstage(offstage: false);
+        final offstage2 = RenderOffstage(offstage: false);
+        final client = _TestLifecycleClient(
+          lifecycleCallbacks: FocusAppLifecycleCallbacks(
+            onDetach: () => detachCount++,
+          ),
+        );
+
+        hub
+          ..subscribeClient(client)
+          ..watchOffstage(offstage1, client)
+          ..watchOffstage(offstage2, client)
+          ..unwatchOffstage(offstage1, client);
+        addTearDown(() {
+          hub
+            ..unwatchOffstage(offstage2, client)
+            ..unsubscribeClient(client);
+          tester.binding
+              .handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+        });
+
+        tester.binding
+          ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
+          ..handleAppLifecycleStateChanged(AppLifecycleState.hidden)
+          ..handleAppLifecycleStateChanged(AppLifecycleState.paused)
+          ..handleAppLifecycleStateChanged(AppLifecycleState.detached);
+
+        expect(detachCount, 1);
+        expect(hub.isInForeground, isFalse);
+      },
+    );
   });
 }

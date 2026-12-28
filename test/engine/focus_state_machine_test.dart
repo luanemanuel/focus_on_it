@@ -390,6 +390,87 @@ void main() {
       expect(delayedEvents, ['focus', 'fgGained']);
       expect(delayed.isFocused, isTrue);
     });
+
+    testWidgets(
+      'handles background resume with triggerOnInit false, hidden route, and '
+      'live dwell updates',
+      (tester) async {
+        final silentEvents = <String>[];
+        final silent = FocusStateMachine(
+          useViewport: false,
+          initialForeground: false,
+          triggerOnInit: false,
+          onFocus: () => silentEvents.add('focus'),
+          onForegroundGained: () => silentEvents.add('fgGained'),
+        )..updateRouteActive(isRouteActive: true);
+        addTearDown(silent.dispose);
+
+        silent.updateForeground(isInForeground: true);
+        expect(silentEvents, isEmpty);
+        expect(silent.isFocused, isTrue);
+
+        final hiddenMachine = FocusStateMachine(
+          useViewport: false,
+          initialForeground: false,
+        )..updateRouteActive(isRouteActive: false);
+        addTearDown(hiddenMachine.dispose);
+
+        hiddenMachine.updateForeground(isInForeground: true);
+        expect(hiddenMachine.isFocused, isFalse);
+        expect(hiddenMachine.state.isInForeground, isTrue);
+
+        final rescheduledEvents = <String>[];
+        final rescheduled = FocusStateMachine(
+          useViewport: true,
+          minFocusDuration: const Duration(milliseconds: 400),
+          onFocus: () => rescheduledEvents.add('focus'),
+        )
+          ..updateRouteActive(isRouteActive: true)
+          ..updateViewport(isViewportVisible: true, visibleFraction: 0.8);
+        addTearDown(rescheduled.dispose);
+
+        await tester.pump(const Duration(milliseconds: 100));
+        rescheduled.updateConfig(
+          minFocusDuration: const Duration(milliseconds: 150),
+        );
+        await tester.pump(const Duration(milliseconds: 149));
+        expect(rescheduledEvents, isEmpty);
+        await tester.pump(const Duration(milliseconds: 1));
+        expect(rescheduledEvents, ['focus']);
+
+        final immediateEvents = <String>[];
+        final immediate = FocusStateMachine(
+          useViewport: true,
+          minFocusDuration: const Duration(milliseconds: 300),
+          applyDwellOnResume: true,
+          onFocus: () => immediateEvents.add('focus'),
+          onForegroundGained: () => immediateEvents.add('fgGained'),
+        )
+          ..updateRouteActive(isRouteActive: true)
+          ..updateViewport(isViewportVisible: true, visibleFraction: 0.8);
+        addTearDown(immediate.dispose);
+
+        await tester.pump(const Duration(milliseconds: 300));
+        immediateEvents.clear();
+
+        immediate
+          ..updateForeground(isInForeground: false)
+          ..updateForeground(isInForeground: true)
+          ..updateConfig(applyDwellOnResume: false);
+        expect(immediateEvents, ['focus', 'fgGained']);
+
+        immediateEvents.clear();
+        immediate
+          ..updateConfig(
+            applyDwellOnResume: true,
+            minFocusDuration: const Duration(milliseconds: 300),
+          )
+          ..updateForeground(isInForeground: false)
+          ..updateForeground(isInForeground: true)
+          ..updateConfig(minFocusDuration: Duration.zero);
+        expect(immediateEvents, ['focus', 'fgGained']);
+      },
+    );
   });
 
   group('FocusStateMachine re-entrancy guards', () {

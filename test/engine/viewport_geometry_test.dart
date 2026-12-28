@@ -45,6 +45,14 @@ void main() {
       expect(result.visibleBounds.isEmpty, isFalse);
       expect(result.visibleBounds.width, lessThanOrEqualTo(100.001));
       expect(result.visibleBounds.height, lessThanOrEqualTo(100.001));
+
+      final verticalClip = computeRotatedVisibility(
+        size: size,
+        transform: transform,
+        clipRect: const Rect.fromLTWH(0, -200, 200, 400),
+      );
+      expect(verticalClip.visibleFraction, closeTo(0.5, 1e-5));
+      expect(verticalClip.visibleBounds.isEmpty, isFalse);
     });
 
     test('short-circuits fully contained and fully disjoint quads', () {
