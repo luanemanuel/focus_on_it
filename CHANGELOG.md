@@ -1,3 +1,15 @@
+## 3.0.0-dev.3
+
+### Bug Fixes
+- Fixed `setState() or markNeedsBuild() called when widget tree was locked` when using `notifyOnDispose: true` with `FocusOnItController` listeners such as `ValueListenableBuilder`, while safely skipping controllers that are disposed or reassigned before the frame ends.
+- Isolated exceptions thrown inside user callbacks so an error in one `FocusOnIt` widget no longer blocks sibling `FocusOnIt` widgets from receiving focus, lifecycle, or viewport updates.
+- Fixed a one-frame `visibleFraction: 0.0` glitch when dynamically enabling `viewport` on an already focused widget.
+- Prevented `onFocus` / `onUnfocus` callbacks from firing if a `FocusOnItController` listener disposes the widget synchronously during a state change.
+- Fixed viewport visibility measurement on high-DPI screens (`devicePixelRatio != 1.0`) when `FocusOnIt` with `viewport` is mounted directly under the root view.
+
+### Examples
+- Updated `example/` to demonstrate `FocusOnIt` directly in `example/lib/main.dart`, drive the viewport feed with `FocusOnItController` and `ValueListenableBuilder` without rebuilding whole cards on scroll, and include standalone `Offstage` tracking alongside `IndexedStack` tabs.
+
 ## 3.0.0-dev.2
 
 ### Bug Fixes

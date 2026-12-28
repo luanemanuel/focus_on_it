@@ -1,6 +1,6 @@
 name: focus_on_it
 description: Zero-dependency Flutter package to detect widget focus, route visibility, viewport visibility, and app lifecycle changes with frame-accurate precision.
-version: 3.0.0-dev.2
+version: 3.0.0-dev.3
 repository: https://github.com/luanemanuel/focus_on_it
 issue_tracker: https://github.com/luanemanuel/focus_on_it/issues
 

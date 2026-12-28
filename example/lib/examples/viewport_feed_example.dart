@@ -28,56 +28,109 @@ class _FeedItemCard extends StatefulWidget {
 }
 
 class _FeedItemCardState extends State<_FeedItemCard> {
-  bool _isFocused = false;
-  double _visibleFraction = 0;
+  final FocusOnItController _controller = FocusOnItController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     return FocusOnIt(
-      onFocus: () {
-        if (mounted) setState(() => _isFocused = true);
-      },
-      onUnfocus: () {
-        if (mounted) setState(() => _isFocused = false);
-      },
-      viewport: FocusViewportConfig(
+      controller: _controller,
+      viewport: const FocusViewportConfig(
         threshold: 0.6,
-        minFocusDuration: const Duration(milliseconds: 250),
-        onVisibilityChanged: (info) {
-          if (mounted) {
-            setState(() => _visibleFraction = info.visibleFraction);
-          }
-        },
+        minFocusDuration: Duration(milliseconds: 250),
       ),
-      child: Card(
-        clipBehavior: Clip.antiAlias,
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    'Feed Card #${widget.index + 1}',
-                    style: const TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w600,
-                    ),
+      child: _FeedCardSurface(
+        index: widget.index,
+        controller: _controller,
+      ),
+    );
+  }
+}
+
+class _FeedCardSurface extends StatelessWidget {
+  const _FeedCardSurface({
+    required this.index,
+    required this.controller,
+  });
+
+  final int index;
+  final FocusOnItController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final isFocused = FocusOnIt.isFocusedOf(context);
+    final scheme = Theme.of(context).colorScheme;
+    final borderColor = isFocused ? scheme.primary : scheme.outlineVariant;
+    final cardColor =
+        isFocused ? scheme.primaryContainer.withAlpha(90) : scheme.surface;
+
+    return Card(
+      color: cardColor,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(
+          color: borderColor,
+          width: isFocused ? 2 : 1,
+        ),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  'Feed Card #${index + 1}',
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
                   ),
-                  Chip(
-                    label: Text(_isFocused ? 'Active (playing)' : 'Paused'),
+                ),
+                Chip(
+                  avatar: Icon(
+                    isFocused ? Icons.play_arrow : Icons.pause,
+                    size: 18,
+                    color: isFocused ? scheme.onPrimary : scheme.onSurface,
                   ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              Text('Visible: ${(_visibleFraction * 100).round()}%'),
-              const SizedBox(height: 8),
-              LinearProgressIndicator(value: _visibleFraction),
-              const SizedBox(height: 72),
-            ],
-          ),
+                  backgroundColor: isFocused ? scheme.primary : scheme.surface,
+                  labelStyle: TextStyle(
+                    color: isFocused ? scheme.onPrimary : scheme.onSurface,
+                    fontWeight: FontWeight.w600,
+                  ),
+                  label: Text(isFocused ? 'Focused (playing)' : 'Paused'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            ValueListenableBuilder<FocusState>(
+              valueListenable: controller,
+              builder: (_, state, __) {
+                final fraction = state.visibleFraction;
+                final waitingDwell = !state.isFocused && fraction >= 0.6;
+                final detail = waitingDwell
+                    ? 'Visible: ${(fraction * 100).round()}% (waiting dwell...)'
+                    : 'Visible: ${(fraction * 100).round()}%';
+
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(detail),
+                    const SizedBox(height: 8),
+                    LinearProgressIndicator(value: fraction),
+                  ],
+                );
+              },
+            ),
+            const SizedBox(height: 72),
+          ],
         ),
       ),
     );

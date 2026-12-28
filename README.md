@@ -21,14 +21,14 @@ Wrap a screen, tab, or feed item to pause video, mute audio, stop camera preview
 ## Install
 
 ```sh
-flutter pub add focus_on_it:^3.0.0-dev.2
+flutter pub add focus_on_it:^3.0.0-dev.3
 ```
 
 Or add it to your `pubspec.yaml`:
 
 ```yaml
 dependencies:
-  focus_on_it: ^3.0.0-dev.2
+  focus_on_it: ^3.0.0-dev.3
 ```
 
 ```dart
@@ -147,7 +147,7 @@ Focus on It avoids polling timers and full layer-tree traversals to keep normal 
 
 ## Example
 
-The [example](example/) app covers route and dialog focus, scrollable viewports, and `IndexedStack` tabs with `FocusOnIt.isFocusedOf(context)`.
+The [example](example/) app covers route and dialog focus, scrollable viewports with `FocusOnItController`, and `IndexedStack` tabs and `Offstage` with `FocusOnIt.isFocusedOf(context)`.
 
 ## Upgrading from 2.x
 
